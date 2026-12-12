@@ -5,7 +5,7 @@ import {
   FaGithub, FaLinkedin, FaEnvelope, FaDownload, FaCode,
   FaExternalLinkAlt, FaReact, FaNodeJs, FaFigma, FaDatabase,
   FaArrowRight, FaCheckCircle, FaMobile, FaBars, FaTimes,
-  FaImages, FaChevronRight
+  FaImages, FaChevronRight, FaBriefcase, FaMapMarkerAlt, FaCalendarAlt
 } from "react-icons/fa";
 import { SiMongodb, SiExpress, SiTailwindcss, SiJavascript, SiTypescript, SiNextdotjs, SiPython } from "react-icons/si";
 import Preloader3D from "../src/components/Preloader3D";
@@ -333,6 +333,17 @@ function Portfolio() {
   const [profileImages, setProfileImages] = useState([]);
   const [lightbox, setLightbox] = useState({ isOpen: false, images: [], currentIndex: 0 });
   const [preloaderDone, setPreloaderDone] = useState(false);
+  const experienceSectionRef = useRef(null);
+  const [experiences, setExperiences] = useState(() => {
+    try {
+      const cached = sessionStorage.getItem('portfolio_experience_cache');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {}
+    return [];
+  });
 
   /* ── Existing event listeners (unchanged) ── */
   useEffect(() => {
@@ -495,9 +506,41 @@ function Portfolio() {
       } catch (e) {
         console.error('Error fetching profile:', e);
       }
+
+      try {
+        const expResponse = await fetch(`${apiUrl}/experiences`);
+        if (expResponse.ok) {
+          const expData = await expResponse.json();
+          const normalized = Array.isArray(expData) ? expData : [];
+          setExperiences(normalized);
+          try {
+            sessionStorage.setItem('portfolio_experience_cache', JSON.stringify(normalized));
+          } catch (e) {}
+        }
+      } catch (e) {
+        console.error('Error fetching experiences:', e);
+      }
     };
     fetchData();
   }, []);
+
+  /* ── Active nav highlight observer for dynamic Work Experience section ── */
+  useEffect(() => {
+    const el = experienceSectionRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            setActiveSection('experience');
+          }
+        });
+      },
+      { threshold: 0.05, rootMargin: '0px 0px -40px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [experiences.length]);
 
   /* ── Lightbox with On-Demand Gallery Image Loading ── */
   const openLightbox = async (images, index = 0, projectId = null) => {
@@ -548,7 +591,9 @@ function Portfolio() {
     show: { y: 0, opacity: 1, transition: { duration: 0.7, ease: [0.22, 1, 0.36, 1] } }
   };
 
-  const NAV_LINKS = ['about', 'skills', 'projects', 'contact'];
+  const NAV_LINKS = experiences.length > 0
+    ? ['about', 'experience', 'skills', 'projects', 'contact']
+    : ['about', 'skills', 'projects', 'contact'];
 
   return (
     <div className="portfolio-app">
@@ -780,6 +825,99 @@ function Portfolio() {
             </div>
           </div>
         </section>
+
+        {/* ════════════════════════════════════
+            WORK EXPERIENCE SECTION
+        ════════════════════════════════════ */}
+        {experiences.length > 0 && (
+          <section
+            id="experience"
+            className="experience-section"
+            ref={experienceSectionRef}
+          >
+            <Reveal className="section-header">
+              <div className="section-label">Career Journey</div>
+              <h2 className="section-title">Work Experience</h2>
+              <p className="section-description">
+                Professional roles, engineering impact, and hands-on experience building production systems
+              </p>
+            </Reveal>
+
+            <div className="experience-timeline">
+              {experiences.map((exp, index) => (
+                <Reveal key={exp._id || index} delay={index * 0.08}>
+                  <div className="experience-timeline-item">
+                    <div className={`timeline-node ${exp.isCurrent ? 'current' : ''}`}>
+                      <FaBriefcase />
+                    </div>
+                    <TiltCard className="experience-card glass-depth-card" intensity={5}>
+                      <div className="experience-card-glow" />
+                      <div className="experience-card-header">
+                        <div>
+                          <div className="experience-badges-row">
+                            {exp.employmentType && (
+                              <span className="exp-badge-type">{exp.employmentType}</span>
+                            )}
+                            {exp.isCurrent && (
+                              <span className="exp-badge-current">Current</span>
+                            )}
+                          </div>
+                          <h3 className="experience-role">{exp.role}</h3>
+                          <div className="experience-company">
+                            {exp.companyUrl && exp.companyUrl !== '#' ? (
+                              <a
+                                href={exp.companyUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="experience-company-link"
+                              >
+                                {exp.company} <FaExternalLinkAlt style={{ fontSize: '12px' }} />
+                              </a>
+                            ) : (
+                              <span>{exp.company}</span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="experience-meta">
+                          <div className="experience-meta-item">
+                            <FaCalendarAlt />
+                            <span>{exp.startDate} — {exp.isCurrent ? 'Present' : (exp.endDate || 'Present')}</span>
+                          </div>
+                          {exp.location && (
+                            <div className="experience-meta-item">
+                              <FaMapMarkerAlt />
+                              <span>{exp.location}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {exp.summary && (
+                        <p className="experience-summary">{exp.summary}</p>
+                      )}
+
+                      {Array.isArray(exp.responsibilities) && exp.responsibilities.length > 0 && (
+                        <ul className="experience-responsibilities">
+                          {exp.responsibilities.map((item, rIdx) => (
+                            <li key={rIdx}>{item}</li>
+                          ))}
+                        </ul>
+                      )}
+
+                      {Array.isArray(exp.tech) && exp.tech.length > 0 && (
+                        <div className="project-tech" style={{ marginTop: '18px' }}>
+                          {exp.tech.map((tag, tIdx) => (
+                            <span key={tIdx} className="tech-badge">{tag}</span>
+                          ))}
+                        </div>
+                      )}
+                    </TiltCard>
+                  </div>
+                </Reveal>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* ════════════════════════════════════
             SKILLS SECTION
@@ -1447,6 +1585,177 @@ function Portfolio() {
           max-width: 680px; margin: 16px auto 0; line-height: 1.75;
         }
 
+        /* ─── Work Experience ─── */
+        .experience-section {
+          margin-bottom: 160px;
+          position: relative;
+        }
+        .experience-timeline {
+          position: relative;
+          max-width: 1020px;
+          margin: 0 auto;
+          padding-left: 44px;
+          display: flex;
+          flex-direction: column;
+          gap: 28px;
+        }
+        .experience-timeline::before {
+          content: '';
+          position: absolute;
+          left: 16px;
+          top: 12px;
+          bottom: 12px;
+          width: 2px;
+          background: linear-gradient(180deg, #00d4ff 0%, #9333ea 55%, rgba(147, 51, 234, 0.1) 100%);
+        }
+        .experience-timeline-item {
+          position: relative;
+        }
+        .timeline-node {
+          position: absolute;
+          left: -44px;
+          top: 28px;
+          width: 34px;
+          height: 34px;
+          border-radius: 50%;
+          background: #0a0a16;
+          border: 2px solid rgba(0, 212, 255, 0.55);
+          color: #00d4ff;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 13px;
+          z-index: 2;
+          box-shadow: 0 0 18px rgba(0, 212, 255, 0.35);
+        }
+        .timeline-node.current {
+          border-color: #00d4ff;
+          background: linear-gradient(135deg, rgba(0, 212, 255, 0.22), rgba(147, 51, 234, 0.22));
+          box-shadow: 0 0 24px rgba(0, 212, 255, 0.6);
+        }
+        .experience-card {
+          border-radius: 24px;
+          padding: 30px;
+          position: relative;
+          overflow: hidden;
+          transition: border-color 0.35s, box-shadow 0.35s;
+        }
+        .experience-card-glow {
+          position: absolute;
+          inset: 0;
+          border-radius: 24px;
+          background: radial-gradient(circle at 15% 0%, rgba(0, 212, 255, 0.08) 0%, transparent 55%);
+          opacity: 0;
+          transition: opacity 0.35s;
+          pointer-events: none;
+        }
+        .experience-card:hover {
+          border-color: rgba(0, 212, 255, 0.4);
+          box-shadow: 0 12px 40px rgba(0, 212, 255, 0.12);
+        }
+        .experience-card:hover .experience-card-glow {
+          opacity: 1;
+        }
+        .experience-card-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-start;
+          gap: 20px;
+          flex-wrap: wrap;
+          margin-bottom: 16px;
+          position: relative;
+          z-index: 1;
+        }
+        .experience-badges-row {
+          display: flex;
+          gap: 8px;
+          flex-wrap: wrap;
+          margin-bottom: 10px;
+        }
+        .exp-badge-type {
+          padding: 4px 12px;
+          border-radius: 50px;
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.5px;
+          background: rgba(147, 51, 234, 0.14);
+          border: 1px solid rgba(147, 51, 234, 0.35);
+          color: #c084fc;
+        }
+        .exp-badge-current {
+          padding: 4px 12px;
+          border-radius: 50px;
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.5px;
+          background: rgba(0, 212, 255, 0.14);
+          border: 1px solid rgba(0, 212, 255, 0.4);
+          color: #00d4ff;
+        }
+        .experience-role {
+          font-family: 'Space Grotesk', sans-serif;
+          font-size: 24px;
+          font-weight: 700;
+          color: #ffffff;
+          margin-bottom: 6px;
+        }
+        .experience-company {
+          font-size: 16px;
+          font-weight: 600;
+          color: #00d4ff;
+        }
+        .experience-company-link {
+          color: #00d4ff;
+          text-decoration: none;
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          transition: opacity 0.25s;
+        }
+        .experience-company-link:hover {
+          opacity: 0.8;
+          text-decoration: underline;
+        }
+        .experience-meta {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 6px;
+          font-size: 13px;
+          color: rgba(255, 255, 255, 0.58);
+        }
+        .experience-meta-item {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+        }
+        .experience-meta-item svg {
+          color: #00d4ff;
+          font-size: 12px;
+        }
+        .experience-summary {
+          font-size: 15px;
+          color: rgba(255, 255, 255, 0.7);
+          line-height: 1.75;
+          margin-bottom: 14px;
+          position: relative;
+          z-index: 1;
+        }
+        .experience-responsibilities {
+          margin-left: 20px;
+          color: rgba(255, 255, 255, 0.62);
+          font-size: 14px;
+          line-height: 1.75;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          position: relative;
+          z-index: 1;
+        }
+        .experience-responsibilities li::marker {
+          color: #00d4ff;
+        }
+
         /* ─── Skills ─── */
         .skills-grid {
           display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 20px;
@@ -1773,6 +2082,13 @@ function Portfolio() {
           .copy-notification { right: 16px; left: 16px; bottom: 20px; }
 
           .section { margin-bottom: 100px; }
+          .experience-section { margin-bottom: 100px; }
+          .experience-timeline { padding-left: 32px; }
+          .experience-timeline::before { left: 11px; }
+          .timeline-node { left: -32px; width: 24px; height: 24px; font-size: 10px; top: 24px; }
+          .experience-card { padding: 22px; }
+          .experience-role { font-size: 20px; }
+          .experience-meta { align-items: flex-start; }
           .footer { margin-top: 100px; }
         }
       `}</style>

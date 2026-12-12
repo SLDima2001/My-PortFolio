@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
-import { FaPlus, FaEdit, FaTrash, FaSignOutAlt, FaFolderOpen, FaEnvelope, FaTachometerAlt, FaChevronRight, FaDownload, FaImages, FaUser } from 'react-icons/fa';
+import { FaPlus, FaEdit, FaTrash, FaSignOutAlt, FaFolderOpen, FaEnvelope, FaTachometerAlt, FaChevronRight, FaDownload, FaImages, FaUser, FaBriefcase, FaEye, FaEyeSlash, FaArrowUp, FaArrowDown } from 'react-icons/fa';
 
 const compressImage = (file) => {
     return new Promise((resolve, reject) => {
@@ -91,6 +91,24 @@ const AdminDashboard = () => {
     const [profileImages, setProfileImages] = useState([]);
     const [profileImageFiles, setProfileImageFiles] = useState([]);
     const [profileUploading, setProfileUploading] = useState(false);
+    const [experiences, setExperiences] = useState([]);
+    const [isEditingExperience, setIsEditingExperience] = useState(false);
+    const [currentExperienceId, setCurrentExperienceId] = useState(null);
+    const [experienceSaving, setExperienceSaving] = useState(false);
+    const [experienceForm, setExperienceForm] = useState({
+        role: '',
+        company: '',
+        location: '',
+        employmentType: 'Full-time',
+        startDate: '',
+        endDate: '',
+        isCurrent: false,
+        isVisible: true,
+        summary: '',
+        responsibilities: '',
+        tech: '',
+        companyUrl: ''
+    });
     const navigate = useNavigate();
 
     // Form state for projects
@@ -139,6 +157,14 @@ const AdminDashboard = () => {
 
             const profileRes = await axios.get(`${apiUrl}/profile`);
             setProfileImages(profileRes.data.images || []);
+
+            try {
+                const expRes = await axios.get(`${apiUrl}/experiences/admin?token=${token}`, { headers });
+                setExperiences(Array.isArray(expRes.data) ? expRes.data : []);
+            } catch (expErr) {
+                if (expErr.response?.status === 401) throw expErr;
+                console.error('Error fetching experiences:', expErr);
+            }
         } catch (err) {
             console.error('Error fetching data:', err);
             if (err.response?.status === 401) {
@@ -395,6 +421,171 @@ const AdminDashboard = () => {
         setCoverImageIndex(0);
     };
 
+    const getAuthConfig = () => {
+        const token = localStorage.getItem('token');
+        const apiUrl = (import.meta.env.VITE_API_URL || 'https://my-port-folio-onn7.vercel.app').replace(/\/$/, '');
+        const headers = {
+            Authorization: `Bearer ${token}`,
+            'x-auth-token': token,
+            'xdima-token': token
+        };
+        return { token, apiUrl, headers };
+    };
+
+    const resetExperienceForm = () => {
+        setExperienceForm({
+            role: '',
+            company: '',
+            location: '',
+            employmentType: 'Full-time',
+            startDate: '',
+            endDate: '',
+            isCurrent: false,
+            isVisible: true,
+            summary: '',
+            responsibilities: '',
+            tech: '',
+            companyUrl: ''
+        });
+        setIsEditingExperience(false);
+        setCurrentExperienceId(null);
+    };
+
+    const handleExperienceSubmit = async (e) => {
+        e.preventDefault();
+        const { token, apiUrl, headers } = getAuthConfig();
+        if (!token || token === 'undefined' || token === 'null') {
+            alert('Security token is missing or corrupted. Please log out and log back in.');
+            return;
+        }
+
+        setExperienceSaving(true);
+        const payload = {
+            role: experienceForm.role.trim(),
+            company: experienceForm.company.trim(),
+            location: experienceForm.location.trim(),
+            employmentType: experienceForm.employmentType.trim() || 'Full-time',
+            startDate: experienceForm.startDate.trim(),
+            endDate: experienceForm.isCurrent ? '' : experienceForm.endDate.trim(),
+            isCurrent: experienceForm.isCurrent,
+            isVisible: experienceForm.isVisible,
+            summary: experienceForm.summary.trim(),
+            responsibilities: experienceForm.responsibilities
+                .split(/\r?\n/)
+                .map(line => line.trim())
+                .filter(Boolean),
+            tech: experienceForm.tech
+                .split(',')
+                .map(tag => tag.trim())
+                .filter(Boolean),
+            companyUrl: experienceForm.companyUrl.trim()
+        };
+
+        try {
+            if (isEditingExperience && currentExperienceId) {
+                await axios.put(`${apiUrl}/experiences/${currentExperienceId}?token=${token}`, payload, { headers });
+            } else {
+                await axios.post(`${apiUrl}/experiences?token=${token}`, payload, { headers });
+            }
+            resetExperienceForm();
+            await fetchData();
+            alert(`Work experience ${isEditingExperience ? 'updated' : 'added'} successfully!`);
+        } catch (err) {
+            if (err.response?.status === 401) {
+                handleLogout();
+                return;
+            }
+            alert('Operation failed: ' + (err.response?.data?.message || err.message));
+        } finally {
+            setExperienceSaving(false);
+        }
+    };
+
+    const handleEditExperience = (exp) => {
+        setExperienceForm({
+            role: exp.role || '',
+            company: exp.company || '',
+            location: exp.location || '',
+            employmentType: exp.employmentType || 'Full-time',
+            startDate: exp.startDate || '',
+            endDate: exp.endDate || '',
+            isCurrent: Boolean(exp.isCurrent),
+            isVisible: exp.isVisible !== false,
+            summary: exp.summary || '',
+            responsibilities: Array.isArray(exp.responsibilities) ? exp.responsibilities.join('\n') : '',
+            tech: Array.isArray(exp.tech) ? exp.tech.join(', ') : '',
+            companyUrl: exp.companyUrl || ''
+        });
+        setCurrentExperienceId(exp._id);
+        setIsEditingExperience(true);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    const handleDeleteExperience = async (id) => {
+        if (!window.confirm('Are you sure you want to delete this work experience entry?')) return;
+        const { token, apiUrl, headers } = getAuthConfig();
+        try {
+            await axios.delete(`${apiUrl}/experiences/${id}?token=${token}`, { headers });
+            if (currentExperienceId === id) {
+                resetExperienceForm();
+            }
+            await fetchData();
+        } catch (err) {
+            if (err.response?.status === 401) {
+                handleLogout();
+                return;
+            }
+            alert('Delete failed: ' + (err.response?.data?.message || err.message));
+        }
+    };
+
+    const handleToggleExperienceVisibility = async (exp) => {
+        const { token, apiUrl, headers } = getAuthConfig();
+        try {
+            const res = await axios.patch(
+                `${apiUrl}/experiences/${exp._id}/visibility?token=${token}`,
+                { isVisible: !exp.isVisible },
+                { headers }
+            );
+            setExperiences(prev => prev.map(item => (item._id === exp._id ? res.data : item)));
+        } catch (err) {
+            if (err.response?.status === 401) {
+                handleLogout();
+                return;
+            }
+            alert('Failed to update visibility: ' + (err.response?.data?.message || err.message));
+        }
+    };
+
+    const handleMoveExperience = async (index, direction) => {
+        const targetIndex = index + direction;
+        if (targetIndex < 0 || targetIndex >= experiences.length) return;
+
+        const reordered = [...experiences];
+        const [moved] = reordered.splice(index, 1);
+        reordered.splice(targetIndex, 0, moved);
+        setExperiences(reordered);
+
+        const { token, apiUrl, headers } = getAuthConfig();
+        try {
+            const res = await axios.put(
+                `${apiUrl}/experiences/reorder?token=${token}`,
+                { orderedIds: reordered.map(item => item._id) },
+                { headers }
+            );
+            if (Array.isArray(res.data)) {
+                setExperiences(res.data);
+            }
+        } catch (err) {
+            if (err.response?.status === 401) {
+                handleLogout();
+                return;
+            }
+            alert('Failed to reorder experiences: ' + (err.response?.data?.message || err.message));
+            fetchData();
+        }
+    };
+
     // ── Image reorder helpers ──────────────────────────────────────────────────
     // "New files" section
     const moveNewFile = (fromIdx, toIdx) => {
@@ -465,6 +656,12 @@ const AdminDashboard = () => {
                         <FaFolderOpen /> Projects
                     </button>
                     <button 
+                        className={activeTab === 'experience' ? 'active' : ''} 
+                        onClick={() => setActiveTab('experience')}
+                    >
+                        <FaBriefcase /> Work Experience
+                    </button>
+                    <button 
                         className={activeTab === 'messages' ? 'active' : ''} 
                         onClick={() => setActiveTab('messages')}
                     >
@@ -492,6 +689,7 @@ const AdminDashboard = () => {
                 <header className="content-header">
                     <h2>
                         {activeTab === 'projects' ? 'Manage Portfolio Projects' : 
+                         activeTab === 'experience' ? 'Manage Work Experience' :
                          activeTab === 'messages' ? 'Contact Messages' : 
                          activeTab === 'cv' ? 'CV Management' : 
                          'Profile Management'}
@@ -732,6 +930,259 @@ const AdminDashboard = () => {
                                             );
                                         })}
                                     </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {activeTab === 'experience' && (
+                            <div className="experience-tab">
+                                <div className="form-card">
+                                    <h3>{isEditingExperience ? 'Edit Work Experience' : 'Add Work Experience'}</h3>
+                                    <form onSubmit={handleExperienceSubmit} className="project-form">
+                                        <div className="form-row">
+                                            <div className="form-group">
+                                                <label>Role / Job Title</label>
+                                                <input
+                                                    type="text"
+                                                    value={experienceForm.role}
+                                                    onChange={(e) => setExperienceForm({ ...experienceForm, role: e.target.value })}
+                                                    placeholder="e.g. Full Stack Developer"
+                                                    required
+                                                />
+                                            </div>
+                                            <div className="form-group">
+                                                <label>Company Name</label>
+                                                <input
+                                                    type="text"
+                                                    value={experienceForm.company}
+                                                    onChange={(e) => setExperienceForm({ ...experienceForm, company: e.target.value })}
+                                                    placeholder="e.g. Acme Tech"
+                                                    required
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="form-row">
+                                            <div className="form-group">
+                                                <label>Location</label>
+                                                <input
+                                                    type="text"
+                                                    value={experienceForm.location}
+                                                    onChange={(e) => setExperienceForm({ ...experienceForm, location: e.target.value })}
+                                                    placeholder="e.g. Colombo, Sri Lanka / Remote"
+                                                />
+                                            </div>
+                                            <div className="form-group">
+                                                <label>Employment Type</label>
+                                                <select
+                                                    value={experienceForm.employmentType}
+                                                    onChange={(e) => setExperienceForm({ ...experienceForm, employmentType: e.target.value })}
+                                                >
+                                                    <option value="Full-time">Full-time</option>
+                                                    <option value="Part-time">Part-time</option>
+                                                    <option value="Contract">Contract</option>
+                                                    <option value="Freelance">Freelance</option>
+                                                    <option value="Internship">Internship</option>
+                                                </select>
+                                            </div>
+                                        </div>
+
+                                        <div className="form-row">
+                                            <div className="form-group">
+                                                <label>Start Date</label>
+                                                <input
+                                                    type="text"
+                                                    value={experienceForm.startDate}
+                                                    onChange={(e) => setExperienceForm({ ...experienceForm, startDate: e.target.value })}
+                                                    placeholder="e.g. Jan 2024"
+                                                    required
+                                                />
+                                            </div>
+                                            <div className="form-group">
+                                                <label>End Date</label>
+                                                <input
+                                                    type="text"
+                                                    value={experienceForm.isCurrent ? 'Present' : experienceForm.endDate}
+                                                    onChange={(e) => setExperienceForm({ ...experienceForm, endDate: e.target.value })}
+                                                    placeholder="e.g. Dec 2025"
+                                                    disabled={experienceForm.isCurrent}
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="form-row">
+                                            <div className="form-group">
+                                                <label>Current Role</label>
+                                                <div className="checkbox-wrapper">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={experienceForm.isCurrent}
+                                                        onChange={(e) => setExperienceForm({
+                                                            ...experienceForm,
+                                                            isCurrent: e.target.checked,
+                                                            endDate: e.target.checked ? '' : experienceForm.endDate
+                                                        })}
+                                                    />
+                                                    <span>I currently work here</span>
+                                                </div>
+                                            </div>
+                                            <div className="form-group">
+                                                <label>Visibility</label>
+                                                <div className="checkbox-wrapper">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={experienceForm.isVisible}
+                                                        onChange={(e) => setExperienceForm({ ...experienceForm, isVisible: e.target.checked })}
+                                                    />
+                                                    <span>Show on public portfolio</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="form-group">
+                                            <label>Company Website URL (Optional)</label>
+                                            <input
+                                                type="text"
+                                                value={experienceForm.companyUrl}
+                                                onChange={(e) => setExperienceForm({ ...experienceForm, companyUrl: e.target.value })}
+                                                placeholder="https://company.com"
+                                            />
+                                        </div>
+
+                                        <div className="form-group">
+                                            <label>Role Summary</label>
+                                            <textarea
+                                                value={experienceForm.summary}
+                                                onChange={(e) => setExperienceForm({ ...experienceForm, summary: e.target.value })}
+                                                placeholder="Brief overview of your role and impact..."
+                                            />
+                                        </div>
+
+                                        <div className="form-group">
+                                            <label>Key Responsibilities (One bullet per line)</label>
+                                            <textarea
+                                                value={experienceForm.responsibilities}
+                                                onChange={(e) => setExperienceForm({ ...experienceForm, responsibilities: e.target.value })}
+                                                placeholder={"Built scalable REST APIs with Node.js and Express\nDesigned responsive React dashboards"}
+                                                style={{ height: '120px' }}
+                                            />
+                                        </div>
+
+                                        <div className="form-group">
+                                            <label>Tech / Skills Tags (Comma separated)</label>
+                                            <input
+                                                type="text"
+                                                value={experienceForm.tech}
+                                                onChange={(e) => setExperienceForm({ ...experienceForm, tech: e.target.value })}
+                                                placeholder="React, Node.js, MongoDB, TypeScript"
+                                            />
+                                        </div>
+
+                                        <div className="form-actions">
+                                            <button type="submit" className="submit-btn" disabled={experienceSaving}>
+                                                {experienceSaving ? 'Saving...' : isEditingExperience ? <><FaEdit /> Update Experience</> : <><FaPlus /> Add Experience</>}
+                                            </button>
+                                            {isEditingExperience && (
+                                                <button type="button" className="cancel-btn" onClick={resetExperienceForm}>
+                                                    Cancel
+                                                </button>
+                                            )}
+                                        </div>
+                                    </form>
+                                </div>
+
+                                <div className="data-list">
+                                    <h3>Work Experience Entries ({experiences.length})</h3>
+                                    {experiences.length === 0 ? (
+                                        <div className="empty-state">No work experience entries added yet.</div>
+                                    ) : (
+                                        <div className="experience-admin-list">
+                                            {experiences.map((exp, index) => (
+                                                <div key={exp._id} className={`experience-admin-card ${!exp.isVisible ? 'hidden-entry' : ''}`}>
+                                                    <div className="experience-admin-top">
+                                                        <div>
+                                                            <div className="experience-admin-badges">
+                                                                <span className="exp-order-badge">#{index + 1}</span>
+                                                                <span className={`exp-visibility-badge ${exp.isVisible ? 'visible' : 'hidden'}`}>
+                                                                    {exp.isVisible ? 'Visible' : 'Hidden'}
+                                                                </span>
+                                                                {exp.employmentType && (
+                                                                    <span className="exp-type-badge">{exp.employmentType}</span>
+                                                                )}
+                                                            </div>
+                                                            <h4>{exp.role} <span className="exp-company-at">@ {exp.company}</span></h4>
+                                                            <div className="experience-admin-meta">
+                                                                <span>{exp.startDate} — {exp.isCurrent ? 'Present' : (exp.endDate || 'Present')}</span>
+                                                                {exp.location && <span> • {exp.location}</span>}
+                                                            </div>
+                                                        </div>
+                                                        <div className="card-actions">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleMoveExperience(index, -1)}
+                                                                disabled={index === 0}
+                                                                title="Move Up"
+                                                                style={{ opacity: index === 0 ? 0.35 : 1 }}
+                                                            >
+                                                                <FaArrowUp />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleMoveExperience(index, 1)}
+                                                                disabled={index === experiences.length - 1}
+                                                                title="Move Down"
+                                                                style={{ opacity: index === experiences.length - 1 ? 0.35 : 1 }}
+                                                            >
+                                                                <FaArrowDown />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleToggleExperienceVisibility(exp)}
+                                                                title={exp.isVisible ? 'Hide from portfolio' : 'Show on portfolio'}
+                                                                className="edit-action"
+                                                            >
+                                                                {exp.isVisible ? <FaEye /> : <FaEyeSlash />}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleEditExperience(exp)}
+                                                                className="edit-action"
+                                                                title="Edit"
+                                                            >
+                                                                <FaEdit />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleDeleteExperience(exp._id)}
+                                                                className="delete-action"
+                                                                title="Delete"
+                                                            >
+                                                                <FaTrash />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    {exp.summary && <p className="experience-admin-summary">{exp.summary}</p>}
+
+                                                    {Array.isArray(exp.responsibilities) && exp.responsibilities.length > 0 && (
+                                                        <ul className="experience-admin-bullets">
+                                                            {exp.responsibilities.map((item, bIdx) => (
+                                                                <li key={bIdx}>{item}</li>
+                                                            ))}
+                                                        </ul>
+                                                    )}
+
+                                                    {Array.isArray(exp.tech) && exp.tech.length > 0 && (
+                                                        <div className="experience-admin-tech">
+                                                            {exp.tech.map((t, tIdx) => (
+                                                                <span key={tIdx} className="exp-tech-chip">{t}</span>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         )}
@@ -1008,13 +1459,18 @@ const AdminDashboard = () => {
                     color: rgba(255, 255, 255, 0.7);
                 }
 
-                .form-group input, .form-group textarea {
+                .form-group input, .form-group textarea, .form-group select {
                     background: rgba(255, 255, 255, 0.05);
                     border: 1px solid rgba(255, 255, 255, 0.1);
                     border-radius: 10px;
                     padding: 12px 15px;
                     color: white;
                     font-family: inherit;
+                }
+
+                .form-group select option {
+                    background: #141419;
+                    color: white;
                 }
 
                 .form-group textarea {
@@ -1182,6 +1638,123 @@ const AdminDashboard = () => {
                     text-align: center;
                     padding: 50px;
                     color: rgba(255, 255, 255, 0.5);
+                }
+
+                .experience-admin-list {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 18px;
+                    margin-top: 18px;
+                }
+
+                .experience-admin-card {
+                    background: rgba(255, 255, 255, 0.03);
+                    border: 1px solid rgba(255, 255, 255, 0.07);
+                    border-radius: 16px;
+                    padding: 22px;
+                    transition: border-color 0.25s ease, opacity 0.25s ease;
+                }
+
+                .experience-admin-card:hover {
+                    border-color: rgba(0, 212, 255, 0.28);
+                }
+
+                .experience-admin-card.hidden-entry {
+                    opacity: 0.58;
+                    border-style: dashed;
+                }
+
+                .experience-admin-top {
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: flex-start;
+                    gap: 16px;
+                    flex-wrap: wrap;
+                }
+
+                .experience-admin-top h4 {
+                    font-size: 18px;
+                    margin: 8px 0 4px;
+                    color: #ffffff;
+                }
+
+                .exp-company-at {
+                    color: #00d4ff;
+                    font-weight: 600;
+                }
+
+                .experience-admin-badges {
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    flex-wrap: wrap;
+                }
+
+                .exp-order-badge,
+                .exp-type-badge,
+                .exp-visibility-badge {
+                    font-size: 11px;
+                    font-weight: 700;
+                    padding: 3px 10px;
+                    border-radius: 999px;
+                }
+
+                .exp-order-badge {
+                    background: rgba(255, 255, 255, 0.08);
+                    color: rgba(255, 255, 255, 0.8);
+                }
+
+                .exp-type-badge {
+                    background: rgba(147, 51, 234, 0.16);
+                    color: #c084fc;
+                    border: 1px solid rgba(147, 51, 234, 0.3);
+                }
+
+                .exp-visibility-badge.visible {
+                    background: rgba(0, 212, 255, 0.12);
+                    color: #00d4ff;
+                    border: 1px solid rgba(0, 212, 255, 0.3);
+                }
+
+                .exp-visibility-badge.hidden {
+                    background: rgba(255, 77, 77, 0.12);
+                    color: #ff6b6b;
+                    border: 1px solid rgba(255, 77, 77, 0.25);
+                }
+
+                .experience-admin-meta {
+                    font-size: 13px;
+                    color: rgba(255, 255, 255, 0.55);
+                }
+
+                .experience-admin-summary {
+                    margin-top: 12px;
+                    font-size: 14px;
+                    line-height: 1.6;
+                    color: rgba(255, 255, 255, 0.78);
+                }
+
+                .experience-admin-bullets {
+                    margin: 10px 0 0 18px;
+                    color: rgba(255, 255, 255, 0.68);
+                    font-size: 13px;
+                    line-height: 1.6;
+                }
+
+                .experience-admin-tech {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 8px;
+                    margin-top: 14px;
+                }
+
+                .exp-tech-chip {
+                    font-size: 12px;
+                    padding: 4px 10px;
+                    border-radius: 8px;
+                    background: rgba(0, 212, 255, 0.08);
+                    border: 1px solid rgba(0, 212, 255, 0.22);
+                    color: #00d4ff;
                 }
             `}</style>
         </div>

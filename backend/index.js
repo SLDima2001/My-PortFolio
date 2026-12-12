@@ -9,6 +9,7 @@ import adminRoute from './routes/adminRoute.js';
 import projectRoute from './routes/projectRoute.js';
 import cvRoute from './routes/cvRoute.js';
 import profileRoute from './routes/profileRoute.js';
+import experienceRoute from './routes/experienceRoute.js';
 import path from 'path';
 
 const app = express();
@@ -27,7 +28,7 @@ app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
   }
   
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-auth-token, xdima-token');
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   
@@ -51,6 +52,7 @@ app.use('/admin', adminRoute);
 app.use('/projects', projectRoute);
 app.use('/cv', cvRoute);
 app.use('/profile', profileRoute);
+app.use('/experiences', experienceRoute);
 
 // Serve static files from uploads directory
 app.use('/uploads', express.static('uploads'));
